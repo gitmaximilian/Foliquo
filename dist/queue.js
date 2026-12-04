@@ -191,7 +191,7 @@ async function queueAction(action,job,launcher=document.activeElement){
  }catch(error){toast(error.message);}
 }
 function queueFilename(job){const base=job.names[0]?.replace(/\.[^.]+$/,'').replace(/[^\p{L}\p{N} _-]/gu,'').slice(0,70)||'foliquo';return `${base}-${job.targetLanguage}-uebersetzung.pdf`;}
-async function downloadJobFile(job,format){const response=await localRequest(`/api/jobs/${job.id}/download/${format}`);const suffix=format==='word'?'.docx':format==='bundle'?'-PDF-Word.zip':'.pdf',name=queueFilename(job).replace(/\.pdf$/,'')+suffix;downloadBlob(await response.blob(),name);}
+async function downloadJobFile(job,format){const response=await localRequest(`/api/jobs/${job.id}/download/${format}`);const suffix=format==='word'?'.docx':format==='bundle'?'-PDF-Word.zip':'.pdf',name=queueFilename(job).replace(/\.pdf$/,'')+suffix;downloadBlob(await response.blob(),responseFileName(response,name));}
 async function downloadBundle(job){return downloadJobFile(job,'bundle');}
 function announceCompletion(job){
  if(job.clientId!==queueClientId||queueAnnounced.has(job.id)||!job.hasResult)return;

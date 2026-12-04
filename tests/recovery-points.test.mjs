@@ -113,6 +113,14 @@ test('a changed or truncated snapshot is rejected and an older valid point is us
  const reopened=await new Workspace(value.directory).init();assert.equal(reopened.data.glossary[0].target,'older target');
 });
 
+test('a snapshot with one changed byte of the same length is rejected',async t=>{
+ const value=await workspace(t);value.put('glossary',{name:'Fictional recovery term',source:'fictional source',target:'older target'});await value.save();
+ value.put('glossary',{name:'Fictional recovery term',source:'fictional source',target:'new target'});await value.save();await value.createRecoveryPoint({reason:'manual'});
+ const points=await value.recoveryPoints.list(),pointPath=join(value.directory,'.recovery-points',points[0].id,'workspace.enc'),bytes=await readFile(pointPath);bytes[bytes.length>>1]^=0xff;await rm(pointPath);await writeFile(pointPath,bytes);
+ await rm(join(value.directory,'workspace.enc'));await writeFile(join(value.directory,'workspace.enc'),Buffer.from('broken manifest'));
+ const reopened=await new Workspace(value.directory).init();assert.equal(reopened.data.glossary[0].target,'older target');
+});
+
 test('backup restore preserves a local recovery point of the workspace it replaces',async t=>{
  const current=await workspace(t),incoming=await workspace(t);current.put('glossary',{name:'Existing fictional term',source:'old source',target:'old target'});incoming.put('glossary',{name:'Incoming fictional term',source:'new source',target:'new target'});await current.save();await incoming.save();const chunks=[];for await(const chunk of incoming.backupStream('fictional recovery password'))chunks.push(Buffer.from(chunk));
  await current.restoreStream(Readable.from(chunks),'fictional recovery password',{owner:'fictional-owner'});const snapshots=await current.recoveryPoints.list();assert.ok(snapshots.some(point=>point.reason==='restore'));await current.save();assert.equal(current.data.glossary[0].target,'new target');

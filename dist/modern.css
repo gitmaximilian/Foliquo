@@ -390,3 +390,6 @@ html[data-ui-mode=simple] #clarification-review-stage{display:none}
 .my-style-habit-expand{justify-items:start;justify-content:start;align-content:center;text-align:start}
 #workspace-view .learning-drop .learning-upload-copy{display:flex;flex-direction:column;align-items:flex-start}
 #workspace-view .learning-drop .learning-upload-copy>#learning-provider-note{order:3;margin-top:4px}
+
+/* Optional original-check note in the download dialog: present, never in the way. */
+.review-final-summary .review-ack-optional{color:var(--muted);font-size:14px}
