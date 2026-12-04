@@ -8,8 +8,10 @@ import {Workspace} from '../../lib/workspace.mjs';
 import {createApp} from '../../server.mjs';
 
 // Fictional birth certificate: Simple mode downloads at once and names the file Dokumentart_Name.
-async function simpleExport(page,{desktop=false}={}){
+async function simpleExport(page,{desktop=false,olderEngine=false}={}){
  if(desktop)await page.addInitScript(()=>{window.__FOLIQUO_DESKTOP__=true;});
+ // Engines before 2026 (older Safari/WKWebView on macOS, older Chromium) lack these; the PDF preview must still render.
+ if(olderEngine)await page.addInitScript(()=>{for(const type of [Map,WeakMap])for(const name of ['getOrInsertComputed','getOrInsert'])delete type.prototype[name];delete Math.sumPrecise;delete Uint8Array.fromBase64;delete Uint8Array.prototype.toHex;delete Promise.try;});
  const dir=await mkdtemp(join(tmpdir(),'foliquo-simple-export-')),workspace=await new Workspace(dir).init();
  Object.assign(workspace.data.settings,{uiMode:'simple',locale:'de',introComplete:true});await workspace.save();
  const fields=[{label:'Name des Kindes',kind:'name',source:'Max Mustermann',translated:'Max Mustermann',fileIndex:0,page:1,box:null},{label:'Name des Vaters',kind:'name',source:'Karl Mustermann',translated:'Karl Mustermann',fileIndex:0,page:1,box:null}];
@@ -27,6 +29,7 @@ async function simpleExport(page,{desktop=false}={}){
   await expect(page.locator('#translate')).toBeEnabled();await page.locator('#translate').click();
   const review='#featured-job-actions [data-queue-action=review]';await expect(page.locator(review)).toBeVisible({timeout:25000});await page.locator(review).click();
   await expect(page.locator('#review-final-both')).toBeEnabled();
+  await expect(page.locator('#review-page-label')).toHaveText(/^Seite 1 von \d+$/);await expect(page.locator('#review-page-canvas canvas')).toHaveCount(1);await expect(page.locator('#review-preview-error')).toHaveText('');
   await expect(page.locator('#review-final-status')).toHaveText('Deine Übersetzung ist fertig. Du kannst sie jetzt herunterladen.');
   await expect(page.locator('#review-guide')).toBeHidden();
   const download=page.waitForEvent('download');await page.locator('#review-final-both').click();
@@ -46,4 +49,9 @@ test('simple mode downloads without the original-check dialog and names the file
 // WebView2 names blob downloads `<guid>.tmp`; the desktop window downloads from a one-time URL that carries the real name.
 test('the desktop window downloads through a one-time URL with the real file name',async({page})=>{
  test.setTimeout(60000);await simpleExport(page,{desktop:true});
+});
+
+// User feedback: the translation PDF stayed empty in the review step on older engines.
+test('the review shows the translation PDF on engines without the newest JavaScript features',async({page})=>{
+ test.setTimeout(60000);await simpleExport(page,{olderEngine:true});
 });
