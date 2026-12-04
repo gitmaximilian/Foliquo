@@ -65,6 +65,7 @@ import {repeatedCriticalValueChecks} from './lib/document-consistency.mjs';
 import {locationsOnOriginal} from './lib/source-geometry.mjs';
 import {dossierRoute} from './lib/dossier-api.mjs';
 import {sourcePageImages} from './lib/source-page-images.mjs';
+import {createDesktopDownloads,DESKTOP_DOWNLOAD_PATH,DESKTOP_DOWNLOAD_ROUTE} from './lib/desktop-downloads.mjs';
 const localISODate=(date=new Date())=>`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
 
 const root = fileURLToPath(new URL('.',import.meta.url));
@@ -355,6 +356,7 @@ export function createApp({ connection, port = 4318, fetcher = fetch, workspace=
     const promise=analyzeLearningFiles(workspace,files,metered,model,{translation,originJobId:entry.originJobId||'',originVersion,privateValues,onSave:()=>persist(),signal:controller.signal}).then(async result=>{delete result.budgetConsentRequired;if(result.originJobId){const job=await loadOriginJob(result.originJobId);if(job?.learningOffer?.entryId===result.id)job.learningOffer.state='pending_review';}await persist();return result;}).catch(async error=>{const current=workspace?.data.learning?.find(item=>item.id===entry.id);if(current){current.status='interrupted';current.active=false;current.budgetConsentRequired=error.code==='BUDGET_UNKNOWN_ESTIMATE';current.lastError=error.code==='ERR_RULE_VALIDATION'?error.message:readableError(error,diagnosticFor(error,{stage:'learning_analysis',model}));current.updatedAt=Date.now();}if(entry.originJobId){const job=await loadOriginJob(entry.originJobId).catch(()=>null);if(job?.learningOffer?.entryId===entry.id)job.learningOffer.state='interrupted';}await persist().catch(()=>{});return null;}).finally(()=>learningTasks.delete(entry.id));
     learningTasks.set(entry.id,{promise,controller});void promise;return promise;
   }
+  const desktopDownloads=createDesktopDownloads();
   const queue=new TranslationQueue(async(payload,signal,onStage,onCheckpoint,owner)=>{while(processing){signal.throwIfAborted();await new Promise(resolve=>setTimeout(resolve,100));}await persist();return executeTranslation(payload,signal,onStage,onCheckpoint,owner);},{onDiagnostic:d=>console.error('[Foliquo diagnostic]',JSON.stringify(d)),onCheckpoint:()=>persist(),retentionMs:workspace?workspace.data.settings.retentionDays*86400000:3600000,onChange:()=>{void persist().catch(()=>console.error('[Foliquo] Lokales Speichern fehlgeschlagen.'));}});
   function recoverInterruptedReview(job,{recordUsage=true}={}){
     const r=job?.review,task=r?.segmentedRevision;if(!task||revisionControllers.has(job.id))return false;
@@ -496,6 +498,9 @@ export function createApp({ connection, port = 4318, fetcher = fetch, workspace=
       const lightweightResultRead=req.method==='GET'&&/^\/api\/jobs\/[a-f0-9-]+\/result$/.test(url.pathname);
       const sourceMetadataRead=req.method==='GET'&&(lightweightReviewRead||lightweightResultRead||(/^\/api\/jobs\/[a-f0-9-]+\/source\/(?:manifest|\d+)$/.test(url.pathname)||/^\/api\/jobs\/[a-f0-9-]+\/download\/(?:pdf|word|bundle)$/.test(url.pathname)));
       if(jobPath&&canReadJob&&workspace?.lazyJobs&&!sourceMetadataRead&&!queue.jobs.some(job=>job.id===jobPath[1])){const loaded=await loadPersistedJob(jobPath[1],active.id);if(loaded){res.once('finish',()=>{if(['succeeded','failed','cancelled','expired'].includes(loaded.status)&&!loaded.review?.busy&&loaded.controller==null){const index=queue.jobs.indexOf(loaded);if(index>=0)queue.jobs.splice(index,1);}});}}
+      if(req.method==='POST'&&url.pathname===DESKTOP_DOWNLOAD_PATH){json(res,await desktopDownloads.stage(req,{session:active.id}));return;}
+      const desktopDownload=req.method==='GET'&&url.pathname.match(DESKTOP_DOWNLOAD_ROUTE);
+      if(desktopDownload){const entry=desktopDownloads.take(desktopDownload[1],active.id);if(!entry){json(res,{error:'Dieser Download ist abgelaufen. Bitte erneut herunterladen.'},404);return;}desktopDownloads.serve(res,entry,contentDisposition(entry.name));return;}
       if(req.method==='GET' && url.pathname==='/api/session'){json(res,{local:true,...engineProvider.status(),preferences:workspace?.preferences()||{locale:'en',displayName:'',introComplete:false},usageLimitState:workspace?.data.usageLimitStates?.[engineProvider.selected||'chatgpt']||null,csrf:active.csrf,version:CURRENT_VERSION,persistent:Boolean(workspace),storageError:persistError?'Lokales Speichern fehlgeschlagen. Ergebnisse herunterladen.':null});return;}
       if(req.method==='GET' && url.pathname==='/api/update-check'){
         const current=CURRENT_VERSION;
@@ -791,7 +796,7 @@ export function createApp({ connection, port = 4318, fetcher = fetch, workspace=
       if(!res.headersSent){if(url.pathname==='/auth/callback'){res.writeHead(400,{'Content-Type':'text/html;charset=utf-8'});res.end('<!doctype html><meta charset="utf-8"><title>Anmeldung nicht abgeschlossen</title><h1>Anmeldung nicht abgeschlossen</h1><p>Die Kontoanmeldung oder Planfreigabe konnte nicht bestätigt werden. Bitte zur Anwendung zurückkehren und erneut verbinden. Falls OpenAI den Zugang nicht anbietet, ist diese Funktion für dein Konto derzeit nicht verfügbar.</p><a href="/">Zurück zu Foliquo</a>');}else {const diagnostic=diagnosticFor(error,{stage:'http_request'});console.error('[Foliquo diagnostic]',JSON.stringify(diagnostic));json(res,{error:readableError(error,diagnostic),diagnostic},400);}}else res.end();
     }
   });
-  server.flushWorkspace=async()=>{await foli?.close();await persist();};server.on('close',()=>{workspace?.searchIndex?.stop();if(retentionTimer)clearInterval(retentionTimer);void foli?.close();});return server;
+  server.flushWorkspace=async()=>{await foli?.close();await persist();};server.on('close',()=>{void desktopDownloads.close();workspace?.searchIndex?.stop();if(retentionTimer)clearInterval(retentionTimer);void foli?.close();});return server;
 }
 const entryPath=process.argv[1]&&resolve(process.argv[1]),modulePath=fileURLToPath(import.meta.url);
 const legacyMain=entryPath&&(process.platform==='win32'?entryPath.toLowerCase()===modulePath.toLowerCase():entryPath===modulePath);
