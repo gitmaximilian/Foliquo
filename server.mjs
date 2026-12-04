@@ -65,6 +65,7 @@ import {repeatedCriticalValueChecks} from './lib/document-consistency.mjs';
 import {locationsOnOriginal} from './lib/source-geometry.mjs';
 import {dossierRoute} from './lib/dossier-api.mjs';
 import {sourcePageImages} from './lib/source-page-images.mjs';
+import {languageDirectionQuestion,LANGUAGE_DIRECTION_PREFIX} from './lib/language-direction.mjs';
 import {createDesktopDownloads,DESKTOP_DOWNLOAD_PATH,DESKTOP_DOWNLOAD_ROUTE} from './lib/desktop-downloads.mjs';
 const localISODate=(date=new Date())=>`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
 
@@ -234,6 +235,9 @@ export function createApp({ connection, port = 4318, fetcher = fetch, workspace=
       if(!value){if(units>5){value=await extractSourceBySegments(payload,extraction,documents,documentPageCounts,engine,signal,onCheckpoint);}else{const extracted=await inStep('source_extraction',()=>checkpointedRespond(payload,'source_extraction',extraction,engine,timed,{operation:'source_extraction',jobId:payload.metadata.jobId,onCheckpoint}));
       try{value=await inStep('parse_source_extraction',()=>{try{const value=JSON.parse(extracted.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, ''));if(!value||typeof value!=='object'||Array.isArray(value))throw new Error();return value;}catch{throw Object.assign(new Error('Die separate Erfassung der Prüffelder war ungültig. Bitte erneut versuchen.'),{code:'INVALID_SOURCE_EXTRACTION'});}});}catch(error){invalidateCheckpoint(payload,'source_extraction',payload.checkpoints?.source_extraction?.fingerprint);await onCheckpoint();throw error;}}}
       const intake=await inStep('source_clarifications',()=>{inventory=sourceFields(value.fields,documents);return limitQuestions(intakeQuestions(inventory,value.uncertainRegions,payload.metadata,[],documents),payload.metadata,{mode:uiMode()});});payload.sourceExtraction={documentType:value.documentType,sourceLanguage:typeof value.sourceLanguage==='string'&&value.sourceLanguage.length<=100?value.sourceLanguage:'',fields:inventory,uncertainRegions:value.uncertainRegions,pageGroups:normalizeSourcePageGroups(value.pageGroups,documentPageCounts)};
+      // The document is already in the chosen target language: ask once whether the languages were swapped.
+      const direction=payload.contextSnapshot?null:languageDirectionQuestion(payload.metadata,payload.sourceExtraction.sourceLanguage);
+      if(direction){await onCheckpoint();return {requiresInput:true,questions:[direction],detected:{sourceLanguage:payload.sourceExtraction.sourceLanguage,documentType:value.documentType||'Dokument'}};}
       if(!payload.contextSnapshot)context=await pinJobContext(payload,{...payload.metadata,sourceLanguage:languageKey(payload.metadata.sourceLanguage)?payload.metadata.sourceLanguage:payload.sourceExtraction.sourceLanguage||payload.metadata.sourceLanguage,documentType:typeof value.documentType==='string'&&value.documentType.length<=120?value.documentType:payload.metadata.documentType},payload.metadata.jobId,owner,onCheckpoint);else context=payload.contextSnapshot;
       await onCheckpoint();if(intake.length)return {requiresInput:true,questions:intake,detected:{sourceLanguage:'Automatisch',documentType:value.documentType||'Dokument'}};
     }
@@ -252,7 +256,7 @@ export function createApp({ connection, port = 4318, fetcher = fetch, workspace=
     }if(glossaryQuestions.length)return {requiresInput:true,questions:glossaryQuestions,detected:{sourceLanguage:payload.metadata.sourceLanguage||'Automatisch',documentType:payload.sourceExtraction?.documentType||payload.metadata.documentType||'Dokument'}};
     // The chosen term is pinned into this job's context above. Do not send the
     // question history (which contains every disputed candidate) back to the model.
-    payload.metadata.clarifications=(payload.metadata.clarifications||[]).filter(item=>!String(item.context||'').startsWith('Lernregelentscheidung · ')&&!String(item.context||'').startsWith('Glossarentscheidung · ')&&!String(item.context||'').startsWith('Foli rule choice · ')&&!String(item.context||'').startsWith('Foli scope · '));
+    payload.metadata.clarifications=(payload.metadata.clarifications||[]).filter(item=>!String(item.context||'').startsWith('Lernregelentscheidung · ')&&!String(item.context||'').startsWith('Glossarentscheidung · ')&&!String(item.context||'').startsWith('Foli rule choice · ')&&!String(item.context||'').startsWith('Foli scope · ')&&!String(item.context||'').startsWith(LANGUAGE_DIRECTION_PREFIX));
     if(payload.contextLibrarySnapshot?.schema===2){delete payload.contextLibrarySnapshot;await onCheckpoint();}
     const renderMeta={...payload.metadata,...(context.layout&&!payload.revision?{layout:context.layout}:{})};
     const providerMetadata=Object.fromEntries(['targetLanguage','sourceLanguage','sourceLanguagePreference','documentType','additionalInfo','nameSpellings','clarifications','fileRoles'].filter(key=>renderMeta[key]!==undefined).map(key=>[key,renderMeta[key]]))

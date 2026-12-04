@@ -302,7 +302,8 @@ function showClarifications(job,scroll){
     suggestion.append(heading,candidate);actions.append(use);
    }
    const locate=document.createElement('button');locate.type='button';locate.className='text-button question-action question-source';locate.setAttribute('aria-pressed','false');locate.textContent='Originalstelle ansehen';locate.onclick=async()=>{document.querySelectorAll('.clarification-field').forEach(el=>el.classList.toggle('is-current',el===field));locate.disabled=true;locate.textContent='Originalstelle wird gesucht …';try{await questionOriginalReady;if(!q.box){const location=await localRequest(`/api/jobs/${job.id}/locate`,{questionId:q.id}).then(r=>r.json());Object.assign(q,location);}if(clarificationJobId===job.id&&typeof focusQuestionOriginal==='function'){await focusQuestionOriginal(q);if(clarificationJobId!==job.id||!locate.isConnected)return;if(clarificationBack.getClientRects().length){clarificationBack.focus();clarificationBack.scrollIntoView({block:'start'});}document.querySelectorAll('#clarification-fields .question-source').forEach(button=>button.setAttribute('aria-pressed',String(button===locate)));}}catch(error){$('#clarification-error').textContent=error.message;}finally{locate.disabled=false;locate.textContent='Originalstelle ansehen';}};if(q.kind!=='learning-layout'&&!String(q.kind||'').startsWith('personal-rule'))actions.append(locate);
-   if(q.kind!=='learning-layout'&&!String(q.kind||'').startsWith('personal-rule')){
+   if(q.kind==='language-direction'){locate.hidden=true;locate.disabled=true;}
+   if(q.kind!=='learning-layout'&&q.kind!=='language-direction'&&!String(q.kind||'').startsWith('personal-rule')){
     const unreadable=document.createElement('button');unreadable.type='button';unreadable.className='text-button question-action question-unreadable';unreadable.textContent='Unleserlich';
     unreadable.onclick=()=>void acceptClarification(job,q,null);
     actions.append(unreadable);
