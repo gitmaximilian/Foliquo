@@ -8,8 +8,8 @@ import {Workspace} from '../../lib/workspace.mjs';
 import {createApp} from '../../server.mjs';
 
 // Fictional birth certificate: Simple mode downloads at once and names the file Dokumentart_Name.
-test('simple mode downloads without the original-check dialog and names the file by type and person',async({page})=>{
- test.setTimeout(60000);
+async function simpleExport(page,{desktop=false}={}){
+ if(desktop)await page.addInitScript(()=>{window.__FOLIQUO_DESKTOP__=true;});
  const dir=await mkdtemp(join(tmpdir(),'foliquo-simple-export-')),workspace=await new Workspace(dir).init();
  Object.assign(workspace.data.settings,{uiMode:'simple',locale:'de',introComplete:true});await workspace.save();
  const fields=[{label:'Name des Kindes',kind:'name',source:'Max Mustermann',translated:'Max Mustermann',fileIndex:0,page:1,box:null},{label:'Name des Vaters',kind:'name',source:'Karl Mustermann',translated:'Karl Mustermann',fileIndex:0,page:1,box:null}];
@@ -32,7 +32,18 @@ test('simple mode downloads without the original-check dialog and names the file
   const download=page.waitForEvent('download');await page.locator('#review-final-both').click();
   const file=await download;await expect(page.locator('#review-final-summary')).toHaveCount(0);
   expect(file.suggestedFilename()).toBe('Geburtsurkunde_Max-Mustermann.zip');
+  if(desktop)expect(new URL(file.url()).pathname).toMatch(/^\/api\/desktop-download\/[a-f0-9]{48}\/Geburtsurkunde_Max-Mustermann\.zip$/);
+  else expect(file.url()).toMatch(/^blob:/);
   const {unzipSync}=await import('fflate');expect(Object.keys(unzipSync(await readFile(await file.path())))).toEqual(['Geburtsurkunde_Max-Mustermann.pdf','Geburtsurkunde_Max-Mustermann.docx']);
   await expect(page.locator('#review-final-status')).toHaveText('Diese Version wurde heruntergeladen und ist bereit zum Export.');
  }finally{await new Promise(resolve=>{app.close(resolve);app.closeAllConnections();});await workspace.tail;await rm(dir,{recursive:true,force:true});}
+}
+
+test('simple mode downloads without the original-check dialog and names the file by type and person',async({page})=>{
+ test.setTimeout(60000);await simpleExport(page);
+});
+
+// WebView2 names blob downloads `<guid>.tmp`; the desktop window downloads from a one-time URL that carries the real name.
+test('the desktop window downloads through a one-time URL with the real file name',async({page})=>{
+ test.setTimeout(60000);await simpleExport(page,{desktop:true});
 });

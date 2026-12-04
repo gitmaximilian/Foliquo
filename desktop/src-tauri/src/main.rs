@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod download_name;
+
 use sha2::{Digest, Sha256};
 use std::{
     env,
@@ -366,10 +368,13 @@ fn main() {
                     }
                     NewWindowResponse::Deny
                 })
-                .on_download(|_webview, event| {
-                    if let DownloadEvent::Requested { destination, .. } = event {
-                        let default_name = destination.file_name().and_then(|name| name.to_str()).unwrap_or("foliquo-download");
-                        let selected = rfd::FileDialog::new().set_file_name(default_name).save_file();
+                .on_download(move |_webview, event| {
+                    if let DownloadEvent::Requested { url, destination } = event {
+                        // WebView2 names blob downloads `<guid>.tmp`; files from the local
+                        // service carry their real name in the one-time download path.
+                        let local = local_port.is_some() && url.scheme() == "http" && url.host_str() == Some("127.0.0.1") && url.port() == local_port;
+                        let default_name = download_name::default_name(local.then(|| url.path()), destination.file_name().and_then(|name| name.to_str()));
+                        let selected = rfd::FileDialog::new().set_file_name(&default_name).save_file();
                         if let Some(path) = selected { *destination = path; true } else { false }
                     } else { true }
                 });

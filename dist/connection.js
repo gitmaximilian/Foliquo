@@ -99,7 +99,13 @@ function fileBase64(blob){return new Promise((resolve,reject)=>{const reader=new
 async function documentsForRequest(selected=files){if(selected.reduce((s,f)=>s+f.size,0)>35*1024*1024)throw new Error('Bitte maximal 35 MB Dokumente auf einmal verarbeiten.');const result=[];for(const file of selected){result.push({name:file.name,type:file.type,data:await fileBase64(file)});}return result;}
 // The local server names exports Dokumentart_Name in the target language (Content-Disposition, RFC 5987).
 function responseFileName(response,fallback){const header=response?.headers?.get?.('content-disposition')||'';const encoded=header.match(/filename\*=UTF-8''([^;]+)/i);if(encoded){try{const name=decodeURIComponent(encoded[1].trim());if(name&&!/[\\/]/.test(name))return name;}catch{}}const plain=header.match(/filename="([^"]+)"/i);return plain&&!/[\\/]/.test(plain[1])?plain[1]:fallback;}
-function downloadBlob(blob,name){const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),5000);}
+function clickDownload(href,name){const link=document.createElement('a');link.href=href;link.download=name;link.rel='noopener';document.body.append(link);link.click();link.remove();}
+// The desktop window (WebView2) names blob downloads `<guid>.tmp`. There the file goes once through a
+// one-time loopback URL that carries the real name; the browser keeps the plain blob download.
+async function downloadBlob(blob,name){
+ if(window.__FOLIQUO_DESKTOP__===true){try{const response=await fetch('/api/desktop-download',{method:'POST',credentials:'same-origin',headers:{'Content-Type':blob.type||'application/octet-stream','X-Foliquo-Csrf':csrf,'X-Foliquo-Filename':encodeURIComponent(name)},body:blob});if(response.ok){const staged=await response.json();if(typeof staged?.url==='string'&&staged.url.startsWith('/api/desktop-download/')){clickDownload(staged.url,name);return;}}}catch{}}
+ const url=URL.createObjectURL(blob);clickDownload(url,name);setTimeout(()=>URL.revokeObjectURL(url),120000);
+}
 function downloadBase64(base64,name,type){const raw=atob(base64),bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));downloadBlob(new Blob([bytes],{type}),name);}
 function downloadPDF(base64,name='foliquo-uebersetzung.pdf'){downloadBase64(base64,name,'application/pdf');}
 function downloadWord(base64,name='foliquo-uebersetzung.docx'){downloadBase64(base64,name,'application/vnd.openxmlformats-officedocument.wordprocessingml.document');}

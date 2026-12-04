@@ -18,6 +18,7 @@ Fewer interruptions in simple mode, an optional original check and downloads nam
 - Simple mode downloads at once and hides the original-check guidance.
 - In professional mode, "Download this version" is available immediately. "I reviewed this version against the original" is an optional note.
 - Certified translations still need the explicit confirmation before download.
+- The Windows desktop app saved downloads under a temporary name such as `61cb90db-….tmp`. Desktop downloads now come from a one-time local address that carries the real name, so the save dialog offers `Geburtsurkunde_Max-Mustermann.zip`. The address works once, only in the same session, and the temporary copy is deleted afterwards.
 
 ## Practical limits
 
