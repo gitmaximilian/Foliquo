@@ -7,6 +7,7 @@ import {applyReview,reviewSnapshot,finalReview,ruleTraceSnapshot,reviewSummarySn
 import {createApp} from '../server.mjs';
 import {confirmChecks} from '../lib/verification.mjs';
 import {applySourceInventoryDecision} from '../lib/source-inventory.mjs';
+const zipEntry=(zip,extension)=>Object.entries(zip).find(([name])=>name.endsWith(extension))?.[1];
 test('review snapshot exposes the compact source inventory without exposing original files',()=>{
  const inventory={schema:1,items:[{id:'page-1',page:1,coverageStatus:'unreviewed',sourceText:'PRIVATE ORIGINAL TEXT'}],summary:{total:1,reviewed:0,mapped:0,open:1,percent:0,label:'zugeordnete/geprüfte Quellbereiche'}};
  const job={id:'job',status:'succeeded',review:{version:2,versions:[{version:1,document:{blocks:[]},sourceInventory:inventory}]},result:{text:'Fictional translation',pdf:'cGRm',word:'ZG9jeA==',sourceInventory:inventory,previews:[{name:'private.pdf',data:'cHJpdmF0ZQ=='}]}};
@@ -47,10 +48,10 @@ test('HTTP editing chat preserves original pages, blocks stale/final downloads w
  const editing=post(base+'/edit',{prompt:'Name auf Omar Hassan ändern.',version:1,requestId:'edit-one'});for(let i=0;i<50&&call<2;i++)await new Promise(r=>setTimeout(r,5));
  state=await fetch(origin+base,{headers}).then(r=>r.json());assert.equal(state.busy,true);assert.equal((await post(base+'/finalize',{version:1,format:'pdf'})).status,200,'the current complete version remains downloadable during an optional edit');assert.equal((await post(base+'/edit',{prompt:'Zweite Änderung',version:1,requestId:'overlap'})).status,400);
  release();state=await editing.then(r=>r.json());assert.equal(state.busy,false);assert.equal(state.version,2);assert.equal((await post(base+'/finalize',{version:1,format:'bundle'})).status,400);
- const final=await post(base+'/finalize',{version:2,format:'bundle'});assert.equal(final.status,200);assert.match(final.headers.get('content-disposition'),/foliquo-final-v2\.zip/);const zip=unzipSync(new Uint8Array(await final.arrayBuffer()));assert.match(strFromU8(unzipSync(zip['uebersetzung.docx'])['word/document.xml']),/Omar Hassan/);assert.equal((await PDFDocument.load(zip['uebersetzung.pdf'])).getPageCount(),2);
+ const final=await post(base+'/finalize',{version:2,format:'bundle'});assert.equal(final.status,200);assert.match(final.headers.get('content-disposition'),/filename="Fuhrerschein\.zip"; filename\*=UTF-8''F%C3%BChrerschein\.zip/);const zip=unzipSync(new Uint8Array(await final.arrayBuffer()));assert.deepEqual(Object.keys(zip),['Führerschein.pdf','Führerschein.docx']);assert.match(strFromU8(unzipSync(zipEntry(zip,'.docx'))['word/document.xml']),/Omar Hassan/);assert.equal((await PDFDocument.load(zipEntry(zip,'.pdf'))).getPageCount(),2);
  assert.match(seen[1].input[0].content[0].text,/currentTranslation/);assert.match(seen[1].input[0].content[0].text,/Omar Hassan/);assert.match(JSON.stringify(seen[1]),/Bereits geklärt/);
  state=await post(base+'/edit',{prompt:'Ändere den Namen nochmal.',version:2,requestId:'question'}).then(r=>r.json());assert.equal(state.version,2);assert.equal(state.hasQuestions,true);assert.equal(state.busy,false);assert.equal((await post(base+'/finalize',{version:2,format:'word'})).status,200,'an optional follow-up question does not lock the completed version');
- state=await post(base+'/edit',{prompt:'Omar Hassan ist richtig, beibehalten.',version:2,requestId:'answer'}).then(r=>r.json());assert.equal(state.version,3);assert.equal(state.hasQuestions,false);assert.ok(state.messages.some(m=>m.text.includes('Welche Schreibweise')));const word=await post(base+'/finalize',{version:3,format:'word'});assert.equal(word.status,200);assert.equal(word.headers.get('content-type'),'application/vnd.openxmlformats-officedocument.wordprocessingml.document');assert.match(word.headers.get('content-disposition'),/foliquo-final-v3\.docx/);assert.match(strFromU8(unzipSync(new Uint8Array(await word.arrayBuffer()))['word/document.xml']),/Omar Hassan/);
+ state=await post(base+'/edit',{prompt:'Omar Hassan ist richtig, beibehalten.',version:2,requestId:'answer'}).then(r=>r.json());assert.equal(state.version,3);assert.equal(state.hasQuestions,false);assert.ok(state.messages.some(m=>m.text.includes('Welche Schreibweise')));const word=await post(base+'/finalize',{version:3,format:'word'});assert.equal(word.status,200);assert.equal(word.headers.get('content-type'),'application/vnd.openxmlformats-officedocument.wordprocessingml.document');assert.match(word.headers.get('content-disposition'),/filename\*=UTF-8''F%C3%BChrerschein\.docx/);assert.match(strFromU8(unzipSync(new Uint8Array(await word.arrayBuffer()))['word/document.xml']),/Omar Hassan/);
 });
 
 test('review summary is version-bound human acknowledgement and changed checks reopen it',()=>{
@@ -62,4 +63,19 @@ test('review summary is version-bound human acknowledgement and changed checks r
 test('terminology rule trace retains the frozen pair and cannot mutate stored context',()=>{
  const context={terms:[{id:'fictional-term',source:'Fictional source',target:'Saved target',version:2}],appliedRules:[{id:'fictional-rule',version:3,effect:{kind:'terminology',glossaryId:'fictional-term'}}],ruleResolution:{decisions:[{id:'fictional-rule',version:3,title:'Saved title',state:'effective',scope:{targetLanguage:'en'}}]}},job={result:{context}};
  const trace=ruleTraceSnapshot(job);assert.deepEqual(trace.appliedRules[0].terminologyPair,{source:'Fictional source',target:'Saved target',version:2});trace.decisions[0].scope.targetLanguage='de';trace.appliedRules[0].terminologyPair.target='Changed outside result';assert.equal(context.terms[0].target,'Saved target');assert.equal(context.ruleResolution.decisions[0].scope.targetLanguage,'en');
+});
+
+test('A download without the optional original-check note is final but not marked as checked',()=>{
+ const job={id:'fictional-optional-check',status:'succeeded',result:{text:'Fictional',checks:[{id:'date',kind:'date',confirmed:false}]},review:{version:1}};
+ finalReview(job,1,{acknowledged:false});
+ assert.equal(reviewSummarySnapshot(job).userReviewed,true);assert.equal(reviewSummarySnapshot(job).acknowledged,false);
+ assert.equal(job.review.finalReviewSummary.acknowledged,false);assert.equal(job.review.finalReviewSummary.acknowledgedAt,undefined);assert.ok(job.review.finalReviewSummary.exportedAt);
+ finalReview(job,1);assert.equal(reviewSummarySnapshot(job).acknowledged,true,'a later confirmed download records the check');assert.ok(job.review.finalReviewSummary.acknowledgedAt);
+});
+
+test('Certified exports keep the explicit human review; ordinary exports do not require it',async()=>{
+ const server=await (await import('node:fs/promises')).readFile(new URL('../server.mjs',import.meta.url),'utf8'),review=await (await import('node:fs/promises')).readFile(new URL('../dist/review.js',import.meta.url),'utf8');
+ assert.match(server,/if\(\(choices\.enabled\|\|choices\.excerpt\)&&input\.acknowledged===false\)throw/);
+ assert.match(review,/confirmFinal\(reviewData,\{required:true\}\)/);assert.match(review,/confirmFinal\(reviewData,\{required:false\}\)/);
+ assert.match(review,/simpleReviewMode\(\)/);
 });

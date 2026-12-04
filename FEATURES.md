@@ -10,6 +10,12 @@ Foliquo is a local browser application for preparing translation drafts from ima
 4. Answer focused questions if a value is unclear. An unreadable answer can be accepted as unreadable.
 5. Download PDF and editable Word, or open the optional side-by-side review and editing tools.
 
+In Simple mode there is one question round per document. Once you have answered it, later steps decide on their own instead of asking again: unclear places get an illegible note, names use the suggested or usual spelling, and conflicting saved rules, patterns or glossary entries use the first offered choice. Each of these decisions is marked as made without asking, so the review can point at it.
+
+Downloads are named after the document type in the target language and the document's main person, for example `Geburtsurkunde_Max-Mustermann.pdf` or `Birth-Certificate_Max-Mustermann.pdf`. The main person is the holder, or the child on a birth certificate, never the parents or the registrar. Without a recognised name only the document type is used. PDF and Word inside a ZIP carry the same name.
+
+Confirming that you checked a version against the original is optional. Simple mode hides that guidance and downloads at once; professional mode keeps it as an optional note in the download dialog. Certified translations still require the explicit confirmation.
+
 Each completed job is grouped in the library by detected document type. The optional Learn Style tab stores examples locally and derives reusable formatting and phrasing conventions. It is not model training and personal facts are not reused.
 
 Stamps and seals are laid out as bordered blocks with their line breaks preserved. Translate their readable words without square brackets; use brackets for non-text emblems, logos, and signatures. Notes for non-text elements follow the target language. For example, an illegible signature mark is written as `[Unterschrift: unleserlich]` in German, `[Signature: illegible]` in English and `[توقيع: غير مقروء]` in Arabic. Model-authored clarification questions use the current interface language.

@@ -69,7 +69,7 @@ for(const scenario of ['simple','questions','resume and correct']){
    }
    if(!baseline){
     await expect(page.locator('#review-final-title')).toHaveText('Download');
-    await expect(page.locator('#review-final-status')).toContainText('Review this version against the original');
+    await expect(page.locator('#review-final-status')).toContainText('Check this version against the original if needed');
     await expect(page.locator('#review-learning-finish')).toBeHidden();
     for(const [locale,title] of [['de','Herunterladen'],['ar','التنزيل'],['en','Download']]){
      await page.evaluate(locale=>window.TOCRI18n.setLocale(locale),locale);

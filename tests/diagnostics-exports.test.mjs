@@ -6,6 +6,7 @@ import {PDFDocument} from 'pdf-lib';
 import {createApp} from '../server.mjs';
 import {diagnosticFor,networkFetch} from '../lib/diagnostics.mjs';
 import {createTranslationWord} from '../lib/word.mjs';
+const zipEntry=(zip,extension)=>Object.entries(zip).find(([name])=>name.endsWith(extension))?.[1];
 const raw=()=>JSON.stringify({status:'ready',sourceLanguage:'Arabisch',documentType:'Führerschein',questions:[],text:'(Vorderseite)\nName | Alex Example\nGeburtsdatum | 7.3.1998\n(Rückseite)\nGültig bis | 2030-11-09\nKennzeichen | [Arabischer Buchstabe, Lautschrift: „bāʾ“]'});
 const output=()=>new Response(`data: ${JSON.stringify({type:'response.output_text.delta',delta:raw()})}\n\ndata: ${JSON.stringify({type:'response.completed'})}\n\n`);
 const networkError=()=>new TypeError('fetch failed',{cause:new AggregateError([Object.assign(new Error('secret token and private body'),{code:'ENETUNREACH'}),Object.assign(new Error('private address'),{code:'UND_ERR_CONNECT_TIMEOUT'})])});
@@ -36,7 +37,7 @@ test('One job accepts front and back, reports transport diagnostics, retries and
  fail=false;await post(`/api/jobs/${id}/retry`,{});const done=await waitFor('succeeded');assert.equal(done.diagnostic,null);assert.ok(done.events.some(e=>e.stage==='word'));
  const result=await fetch(`${origin}/api/jobs/${id}/result`,{headers}).then(r=>r.json());assert.equal(result.previews.length,2);assert.equal((await PDFDocument.load(Buffer.from(result.pdf,'base64'))).getPageCount(),3);assert.match(strFromU8(unzipSync(Buffer.from(result.word,'base64'))['word/document.xml']),/Rückseite/);
  const content=requests[1].input[0].content;assert.equal(content.filter(c=>c.type==='input_image').length,2);assert.ok(content.findIndex(c=>c.text?.includes('front.jpeg'))<content.findIndex(c=>c.text?.includes('back.jpeg')));
- const zipResponse=await fetch(`${origin}/api/jobs/${id}/bundle`,{headers});assert.match(zipResponse.headers.get('content-type'),/zip/);const zip=unzipSync(new Uint8Array(await zipResponse.arrayBuffer()));assert.deepEqual(Object.keys(zip),['uebersetzung.pdf','uebersetzung.docx']);assert.equal(Buffer.from(zip['uebersetzung.pdf']).subarray(0,5).toString(),'%PDF-');assert.ok(unzipSync(zip['uebersetzung.docx'])['word/document.xml']);assert.equal((await fetch(`${origin}/api/jobs/${id}/bundle`,{headers:other})).status,400);
+ const zipResponse=await fetch(`${origin}/api/jobs/${id}/bundle`,{headers});assert.match(zipResponse.headers.get('content-type'),/zip/);const zip=unzipSync(new Uint8Array(await zipResponse.arrayBuffer()));assert.deepEqual(Object.keys(zip).map(name=>name.slice(name.lastIndexOf('.'))),['.pdf','.docx']);assert.equal(new Set(Object.keys(zip).map(name=>name.slice(0,name.lastIndexOf('.')))).size,1);assert.equal(Buffer.from(zipEntry(zip,'.pdf')).subarray(0,5).toString(),'%PDF-');assert.ok(unzipSync(zipEntry(zip,'.docx'))['word/document.xml']);assert.equal((await fetch(`${origin}/api/jobs/${id}/bundle`,{headers:other})).status,400);
  const health=await post('/api/diagnostics/check',{}).then(r=>r.json());assert.equal(health.checks.length,2);assert.equal(health.checks[0].reachable,true);assert.equal(health.checks[0].httpStatus,401);
  const wordResponse=await post('/api/word',{text:'Name: Example',metadata:{targetLanguage:'Deutsch'}});assert.match(wordResponse.headers.get('content-type'),/wordprocessingml/);
 });

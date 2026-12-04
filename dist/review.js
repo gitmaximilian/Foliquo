@@ -32,14 +32,16 @@ function renderReviewControls(){
  const blocked=reviewDownloadInProgress||reviewUnavailable||!reviewData?.result||window.TOCRSourceInventory?.isSaving||window.TOCRReviewGuide?.isSaving;for(const id of ['review-final-pdf','review-final-word','review-final-both'])$("#"+id).disabled=blocked;
  $('#review-version').textContent=reviewData?reviewCopy('Version {version}',{version:reviewData.version}):reviewCopy('Wird geladen');
  const current=reviewData?.reviewSummary;
- let status='Prüfe diese Fassung am Original und bestätige die Prüfung beim Download.';
+ const simple=simpleReviewMode();
+ let status=simple?'Deine Übersetzung ist fertig. Du kannst sie jetzt herunterladen.':'Prüfe diese Fassung bei Bedarf am Original. Die Bestätigung beim Download ist optional.';
  if(reviewData?.hasQuestions)status='Für die Änderung ist eine Antwort nötig. Du kannst die gespeicherte Fassung weiter prüfen und herunterladen.';
  else if(reviewData?.proposal)status='Ein Änderungsvorschlag wartet auf deine Entscheidung. Der Download enthält die gespeicherte Fassung.';
  else if(reviewData?.busy||reviewSubmitting)status='Foliquo bearbeitet deine Änderung. Der Download enthält die gespeicherte Fassung.';
  else if(interrupted)status='Die Änderung wurde unterbrochen. Du kannst sie fortsetzen oder die gespeicherte Fassung herunterladen.';
- else if(current?.userReviewed)status='Diese Fassung wurde geprüft und ist bereit zum Export.';
+ else if(current?.userReviewed)status=current.acknowledged===false?'Diese Fassung wurde heruntergeladen und ist bereit zum Export.':'Diese Fassung wurde geprüft und ist bereit zum Export.';
  $('#review-final-status').textContent=reviewCopy(reviewUnavailable?'Dieser Auftrag ist abgelaufen. Bitte zurückgehen und die Dateien erneut hochladen.':!reviewData?.result?'Die Übersetzung wird geladen …':status);
- $('#review-final-both').textContent=reviewCopy(current?.userReviewed?'PDF und Word herunterladen':'Prüfen und herunterladen (PDF + Word)');
+ const certificationChoice=window.TOCRCertification?.choices?.()||{},certifiedExport=certificationChoice.enabled===true||certificationChoice.excerpt===true;
+ $('#review-final-both').textContent=reviewCopy(certifiedExport&&!current?.acknowledged?'Prüfen und herunterladen (PDF + Word)':'PDF und Word herunterladen');
  window.TOCRRuleApplication?.update(reviewData);renderLearningOffer(reviewData);
 }
 function renderLearningOffer(snapshot){
@@ -117,19 +119,28 @@ $('#learning-analysis-cancel').onclick=()=>void learningOfferAction('cancel');
 $('#review-prompt').onkeydown=event=>{if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();$('#review-form').requestSubmit();}};
 function reviewPreviewMode(mode){$('#review-pdf').hidden=mode!=='pdf';$('#review-text').hidden=mode!=='text';$('#review-show-pdf').classList.toggle('active',mode==='pdf');$('#review-show-text').classList.toggle('active',mode==='text');}
 $('#review-show-pdf').onclick=()=>reviewPreviewMode('pdf');$('#review-show-text').onclick=()=>reviewPreviewMode('text');
+function simpleReviewMode(){return document.documentElement.dataset.uiMode==='simple';}
 async function downloadFinal(format){
  if(reviewDownloadInProgress||reviewUnavailable||!reviewData?.result)return;
  const id=reviewJobId,version=reviewData.version;
  reviewDownloadInProgress=true;
  try{
-  if(!reviewData.reviewSummary?.userReviewed&&window.TOCRReviewGuide&&!await window.TOCRReviewGuide.confirmFinal(reviewData))return;
+  // Certified translations keep the explicit human review. Otherwise the original check is optional:
+  // Simple mode downloads at once, professional mode offers the check as an optional note.
+  const certification=window.TOCRCertification?.choices()||{enabled:false},certified=certification.enabled===true||certification.excerpt===true;
+  let acknowledged=Boolean(reviewData.reviewSummary?.acknowledged);
+  if(!reviewData.reviewSummary?.userReviewed||certified&&!acknowledged){
+   if(certified){if(window.TOCRReviewGuide&&!await window.TOCRReviewGuide.confirmFinal(reviewData,{required:true}))return;acknowledged=true;}
+   else if(!simpleReviewMode()&&window.TOCRReviewGuide){const choice=await window.TOCRReviewGuide.confirmFinal(reviewData,{required:false});if(!choice)return;acknowledged=choice==='acknowledged';}
+   else acknowledged=false;
+  }
   if(id!==reviewJobId||version!==reviewData?.version){
    $('#review-error').textContent=reviewCopy('Bitte die aktuelle Vorschau laden, bevor du final herunterlädst.');
    return;
   }
   renderReviewControls();
-  const response=await localRequest(`/api/jobs/${id}/review/finalize`,{version,format,certification:window.TOCRCertification?.choices()||{enabled:false}});
-  downloadBlob(await response.blob(),`foliquo-v${version}.${format==='bundle'?'zip':format==='pdf'?'pdf':'docx'}`);
+  const response=await localRequest(`/api/jobs/${id}/review/finalize`,{version,format,acknowledged,certification});
+  downloadBlob(await response.blob(),responseFileName(response,`foliquo-v${version}.${format==='bundle'?'zip':format==='pdf'?'pdf':'docx'}`));
   toast(reviewCopy('Finale Version {version} wird heruntergeladen.',{version}));
   window.TOCRCertification?.afterDownload();
   if(id===reviewJobId)await loadReview();
