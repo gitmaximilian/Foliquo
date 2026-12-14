@@ -15,7 +15,8 @@
   <a href="https://github.com/gitmaximilian/Foliquo/releases/latest"><strong>Desktop app downloads</strong></a> ·
   <a href="docs/DESKTOP-APPS.md">Desktop setup guide</a> ·
   <a href="https://github.com/gitmaximilian/Foliquo/releases"><strong>Stable browser/CLI downloads</strong></a> ·
-  <a href="https://maximilianauer.at/projects/foliquo/">Project story</a>
+  <a href="https://maximilianauer.at/projects/foliquo/">Project story</a> ·
+  <a href="PRIVACY.md">Privacy policy</a>
 </p>
 
 <p align="center">
