@@ -1,5 +1,7 @@
 # Security and privacy
 
+The full privacy policy is in [PRIVACY.md](PRIVACY.md).
+
 Foliquo is designed for one person using a local browser interface and a loopback-only service.
 
 - The HTTP service binds to `127.0.0.1`; it is not intended to be exposed to the internet or a local network.

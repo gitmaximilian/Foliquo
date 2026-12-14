@@ -94,6 +94,7 @@ await writeFile(join(manifests,`${id}.yaml`),header('version')+common+`DefaultLo
 await writeFile(join(manifests,`${id}.locale.en-US.yaml`),header('defaultLocale')+common+`PackageLocale: en-US
 Publisher: Maximilian Auer
 PublisherUrl: https://maximilianauer.at/
+PrivacyUrl: https://github.com/gitmaximilian/Foliquo/blob/main/PRIVACY.md
 PackageName: Foliquo Community
 PackageUrl: https://maximilianauer.at/projects/foliquo/
 License: PolyForm Noncommercial 1.0.0
